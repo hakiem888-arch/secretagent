@@ -746,7 +746,7 @@ def main():
     ai_gatekeeper_enabled = st.sidebar.toggle("Aktifkan AI Gatekeeper + Memori Koin", value=True, disabled=not dual_bot_enabled)
     ai_provider = st.sidebar.selectbox(
         "Provider AI",
-        ["AUTO", "OPENROUTER", "GROQ"],
+        ["GROQ"],
         index=0,
         format_func=lambda x: {
             "GROQ": "Groq (Llama 3.3 70B)",
