@@ -798,7 +798,7 @@ def main():
     else:
         risk_pct = st.sidebar.slider("Risiko ke SL (% modal)", min_value=0.1, max_value=5.0, value=0.5, step=0.1)
 
-    leverage = st.sidebar.selectbox("Leverage Perpetual", [10, 20], index=4)
+    leverage = st.sidebar.selectbox("Leverage Perpetual", [10, 20], index=1)
 
     ref_eq = float(saved_equity or initial_equity)
     if sizing_mode == SIZING_MARGIN_PCT:
