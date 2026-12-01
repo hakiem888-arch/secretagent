@@ -720,8 +720,6 @@ def main():
     dual_bot_enabled = st.sidebar.toggle("Aktifkan Duel BOT A vs BOT B", value=True)
     duel_mode_labels = {
         "Mode 2 · ADX<30 vs AI (ADX diganti AI)": DUEL_ADX_VS_AI,
-        "Mode 1 · ADX<30 vs ADX<30 + AI": DUEL_BOTH_ADX,
-        "Mode 3 · M15 Murni vs M15 + AI": DUEL_NO_ADX,
     }
     duel_choice = st.sidebar.selectbox(
         "Mode Duel Arena",
@@ -751,8 +749,6 @@ def main():
         ["AUTO", "OPENROUTER", "GROQ"],
         index=0,
         format_func=lambda x: {
-            "AUTO": "Auto (OpenRouter → Groq)",
-            "OPENROUTER": "OpenRouter (Gemini 2.5 Flash)",
             "GROQ": "Groq (Llama 3.3 70B)",
         }[x],
         disabled=not (dual_bot_enabled and ai_gatekeeper_enabled),
@@ -772,7 +768,7 @@ def main():
     auto_scan = st.sidebar.toggle("Auto scan", value=True)
     scan_interval = st.sidebar.selectbox("Interval scan", [60, 120, 300], index=0,
                                          format_func=lambda x: f"{x // 60} menit" if x >= 60 else f"{x} detik")
-    symbols = st.sidebar.select_slider("Jumlah pair", options=[10, 20, 30, 50, 75, 100], value=50)
+    symbols = st.sidebar.select_slider("Jumlah pair", options=[100], value=100)
 
     saved_equity = st.session_state.get("cached_saved_equity_a")
     if saved_equity is None:
@@ -788,8 +784,6 @@ def main():
     st.sidebar.markdown("**Ukuran Entry & Leverage (Perpetual)**")
     sizing_labels = {
         "% dari Modal (Margin × Leverage)": SIZING_MARGIN_PCT,
-        "Nominal USD (Margin × Leverage)": SIZING_MARGIN_USD,
-        "Risiko Tetap (% Risk ke SL)": SIZING_RISK_PCT,
     }
     sizing_choice = st.sidebar.selectbox("Mode Ukuran Posisi", list(sizing_labels.keys()), index=0)
     sizing_mode = sizing_labels[sizing_choice]
@@ -804,7 +798,7 @@ def main():
     else:
         risk_pct = st.sidebar.slider("Risiko ke SL (% modal)", min_value=0.1, max_value=5.0, value=0.5, step=0.1)
 
-    leverage = st.sidebar.selectbox("Leverage Perpetual", [1, 2, 3, 5, 10, 15, 20, 25, 50], index=4)
+    leverage = st.sidebar.selectbox("Leverage Perpetual", [20,], index=4)
 
     ref_eq = float(saved_equity or initial_equity)
     if sizing_mode == SIZING_MARGIN_PCT:
@@ -828,7 +822,7 @@ def main():
     auto_leverage_enabled = st.sidebar.toggle("Turunkan Leverage Otomatis saat SL Lebar", value=True)
     max_sl_roe_pct = st.sidebar.selectbox(
         "Batas Maks Loss SL (% dari Margin)",
-        [20.0, 25.0, 30.0, 40.0, 50.0],
+        [10.0],
         index=2,
         format_func=lambda x: f"Maks -{int(x)}% ROE margin",
         disabled=not auto_leverage_enabled,
