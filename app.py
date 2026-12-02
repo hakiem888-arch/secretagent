@@ -1,4 +1,4 @@
-"""CoinAgentX Dual-Bot Arena — Persistent Sidebar Settings + Anti-Refresh (Streamlit entry point)."""
+"""CoinAgentX Dual-Bot AI Arena v7.2.0 — Locked Defaults + Persistent Sidebar Settings."""
 from __future__ import annotations
 
 from contextlib import closing
@@ -27,13 +27,15 @@ for _env_key in (
     if _val:
         os.environ[_env_key] = str(_val).strip()
 
-import simple_engine as _se
 from simple_engine import (
     APP_VERSION,
     BOT_A_ID,
     BOT_B_ID,
     BOT_LABELS,
     BOT_SHORT_LABELS,
+    DUEL_ADX_VS_AI,
+    DUEL_BOTH_ADX,
+    DUEL_NO_ADX,
     SIZING_MARGIN_PCT,
     SIZING_MARGIN_USD,
     SIZING_RISK_PCT,
@@ -44,13 +46,9 @@ from simple_engine import (
     trade_financials,
 )
 
-DUEL_ADX_VS_AI = getattr(_se, "DUEL_ADX_VS_AI", "ADX_VS_AI")
-DUEL_BOTH_ADX = getattr(_se, "DUEL_BOTH_ADX", "BOTH_ADX")
-DUEL_NO_ADX = getattr(_se, "DUEL_NO_ADX", "NO_ADX")
-
 WIB = ZoneInfo("Asia/Jakarta")
-UI_ENGINE_KEY = f"{APP_VERSION}-persistent-ui"
-UI_META_KEY = "ui_sidebar_settings_v1"
+UI_ENGINE_KEY = f"{APP_VERSION}-ai-mode2-v720-locked"
+UI_META_KEY = "ui_sidebar_settings_v720"
 
 
 def secret_getter(name: str):
@@ -179,18 +177,8 @@ def fmt_remaining(ms: int) -> str:
     return f"{total_min} menit"
 
 
-def has_ai_support(engine) -> bool:
-    return hasattr(engine, "ai_gatekeeper")
-
-
-def describe_duel_bots(settings: ScanSettings, ai_enabled: bool) -> tuple[str, str, str]:
+def describe_duel_bots(settings: ScanSettings) -> tuple[str, str, str]:
     adx_int = int(round(settings.adx_max_threshold))
-    if not ai_enabled:
-        return (
-            "BOT A · Teknikal M15",
-            f"BOT B · Teknikal + ADX<{adx_int}",
-            f"BOT A vs BOT B (ADX<{adx_int})",
-        )
     dm = str(getattr(settings, "duel_mode", DUEL_ADX_VS_AI) or DUEL_ADX_VS_AI).upper()
     if dm == DUEL_ADX_VS_AI:
         return (
@@ -211,13 +199,11 @@ def describe_duel_bots(settings: ScanSettings, ai_enabled: bool) -> tuple[str, s
     )
 
 
-def fmt_bot_badge(bot_id: str, adx_thr: float = 30.0, ai_enabled: bool = False) -> str:
-    if ai_enabled:
-        return f"🤖 BOT A · ADX<{int(round(adx_thr))}" if bot_id == BOT_A_ID else "🧠 BOT B · AI+Memori"
-    return "🤖 BOT A · Teknikal" if bot_id == BOT_A_ID else f"⚡ BOT B · ADX<{int(round(adx_thr))}"
+def fmt_bot_badge(bot_id: str, adx_thr: float = 30.0) -> str:
+    return f"🤖 BOT A · ADX<{int(round(adx_thr))}" if bot_id == BOT_A_ID else "🧠 BOT B · AI+Memori"
 
 
-def build_equity_curve_df(snap: dict, settings: ScanSettings, ai_enabled: bool) -> pd.DataFrame:
+def build_equity_curve_df(snap: dict, settings: ScanSettings) -> pd.DataFrame:
     trades_a = [t for t in snap["trades_a"] if t["status"] != "OPEN"]
     trades_b = [t for t in snap["trades_b"] if t["status"] != "OPEN"]
     if not trades_a and not trades_b:
@@ -225,7 +211,7 @@ def build_equity_curve_df(snap: dict, settings: ScanSettings, ai_enabled: bool) 
 
     eq_a = float(snap["arena"]["bot_a"]["initial_equity"])
     eq_b = float(snap["arena"]["bot_b"]["initial_equity"])
-    col_a, col_b, _ = describe_duel_bots(settings, ai_enabled)
+    col_a, col_b, _ = describe_duel_bots(settings)
 
     events = []
     for t in trades_a:
@@ -248,9 +234,9 @@ def build_equity_curve_df(snap: dict, settings: ScanSettings, ai_enabled: bool) 
     return pd.DataFrame(points).set_index("Waktu")
 
 
-def render_arena_scoreboard(snap: dict, settings: ScanSettings, ai_enabled: bool):
+def render_arena_scoreboard(snap: dict, settings: ScanSettings):
     adx_int = int(round(settings.adx_max_threshold))
-    lbl_a, lbl_b, mode_short = describe_duel_bots(settings, ai_enabled)
+    lbl_a, lbl_b, mode_short = describe_duel_bots(settings)
     st.subheader(f"⚔️ Papan Skor Duel ({mode_short}): {lbl_a} vs {lbl_b}")
     arena = snap["arena"]
     a = arena["bot_a"]
@@ -260,20 +246,16 @@ def render_arena_scoreboard(snap: dict, settings: ScanSettings, ai_enabled: bool
     ai_rej_cnt = sum(1 for d in ai_decs if d.get("decision") == "REJECT")
 
     if arena["leader"] == "TIE":
-        extra_tie = (
-            f"AI Gatekeeper: {ai_ok_cnt} APPROVE / {ai_rej_cnt} REJECT"
-            if ai_enabled
-            else f"Disaring ADX≥{adx_int} = {arena['filtered_by_adx']} sinyal"
-        )
         st.info(
             f"🤝 **Skor Sementara Seri** · Kedua bot berada di ekuitas yang sama "
-            f"(Total sinyal: BOT A = {a['signals_count']} | BOT B = {b['signals_count']} · {extra_tie})."
+            f"(Sinyal: BOT A = {a['signals_count']} | BOT B = {b['signals_count']} · "
+            f"AI Gatekeeper: {ai_ok_cnt} APPROVE / {ai_rej_cnt} REJECT)."
         )
     else:
         win_label = lbl_a if arena["leader"] == BOT_A_ID else lbl_b
         st.success(
             f"🏆 **Pemimpin Sementara: {win_label}** · Unggul **+{arena['lead_usdt']:,.2f} USDT "
-            f"(+{arena['lead_pct']:.2f}%)**."
+            f"(+{arena['lead_pct']:.2f}%)** · AI Gatekeeper: **{ai_ok_cnt} APPROVE / {ai_rej_cnt} REJECT**."
         )
 
     col_a, col_b = st.columns(2)
@@ -285,31 +267,24 @@ def render_arena_scoreboard(snap: dict, settings: ScanSettings, ai_enabled: bool
         a3.metric("Aktif / Selesai", f"{a['active']} / {a['closed']}", f"PF {fmt_pf(a['profit_factor'])}")
 
     with col_b:
-        icon_b = "🧠" if ai_enabled else "⚡"
-        st.markdown(f"#### {icon_b} {lbl_b}")
+        st.markdown(f"#### 🧠 {lbl_b}")
         b1, b2, b3 = st.columns(3)
         b1.metric("Ekuitas BOT B", f"{b['equity']:,.2f} USDT", f"{b['total_pnl']:+,.2f} ({b['roi_pct']:+.2f}%)")
         b2.metric("Win Rate", f"{b['win_rate']:.1f}%", f"{b['wins']}W / {b['losses']}L / {b['breakevens']}BE")
         b3.metric("Aktif / Selesai", f"{b['active']} / {b['closed']}", f"PF {fmt_pf(b['profit_factor'])}")
 
-    strat_a = (
-        f"Tren BTC + H1 + M15 Pullback + ADX<{adx_int}"
-        if (ai_enabled and getattr(settings, "duel_mode", DUEL_ADX_VS_AI) in (DUEL_ADX_VS_AI, DUEL_BOTH_ADX))
-        else "Tren BTC + H1 + M15 Pullback"
-    )
+    strat_a = f"Tren BTC + H1 + M15 Pullback + ADX<{adx_int}" if settings.duel_mode in (DUEL_ADX_VS_AI, DUEL_BOTH_ADX) else "Tren BTC + H1 + M15 Pullback"
     strat_b = (
-        f"Tren BTC + H1 + M15 + AI Gatekeeper (≥{getattr(settings, 'ai_min_confidence', 70)}%) + Memori Koin"
-        if ai_enabled
-        else f"Tren BTC + H1 + M15 Pullback + ADX<{adx_int}"
+        f"Tren BTC + H1 + M15 + AI Gatekeeper (≥{settings.ai_min_confidence}%) + Memori Koin"
+        + (f" + ADX<{adx_int}" if settings.duel_mode == DUEL_BOTH_ADX else " (Tanpa ADX)")
     )
-    sig_b_txt = f"{b['signals_count']} (AI REJ: {ai_rej_cnt})" if ai_enabled else f"{b['signals_count']} (filter -{arena['filtered_by_adx']})"
     comp_rows = [
         {"Metrik": "Strategi", lbl_a: strat_a, lbl_b: strat_b},
         {"Metrik": "Modal Awal (USDT)", lbl_a: f"{a['initial_equity']:,.2f}", lbl_b: f"{b['initial_equity']:,.2f}"},
         {"Metrik": "Ekuitas Saat Ini (USDT)", lbl_a: f"{a['equity']:,.2f}", lbl_b: f"{b['equity']:,.2f}"},
         {"Metrik": "Total PnL (USDT / %)", lbl_a: f"{a['total_pnl']:+,.2f} ({a['roi_pct']:+.2f}%)", lbl_b: f"{b['total_pnl']:+,.2f} ({b['roi_pct']:+.2f}%)"},
         {"Metrik": "Realized / Unrealized (USDT)", lbl_a: f"{a['realized']:+,.2f} / {a['unrealized']:+,.2f}", lbl_b: f"{b['realized']:+,.2f} / {b['unrealized']:+,.2f}"},
-        {"Metrik": "Total Sinyal Lolos", lbl_a: str(a["signals_count"]), lbl_b: sig_b_txt},
+        {"Metrik": "Total Sinyal Lolos", lbl_a: str(a["signals_count"]), lbl_b: f"{b['signals_count']} (AI REJ: {ai_rej_cnt})"},
         {"Metrik": "Posisi Aktif / Trade Selesai", lbl_a: f"{a['active']} / {a['closed']}", lbl_b: f"{b['active']} / {b['closed']}"},
         {"Metrik": "Win / Loss / BE", lbl_a: f"{a['wins']} / {a['losses']} / {a['breakevens']}", lbl_b: f"{b['wins']} / {b['losses']} / {b['breakevens']}"},
         {"Metrik": "Win Rate (%)", lbl_a: f"{a['win_rate']:.1f}%", lbl_b: f"{b['win_rate']:.1f}%"},
@@ -319,13 +294,13 @@ def render_arena_scoreboard(snap: dict, settings: ScanSettings, ai_enabled: bool
     ]
     st.dataframe(pd.DataFrame(comp_rows), use_container_width=True, hide_index=True)
 
-    curve_df = build_equity_curve_df(snap, settings, ai_enabled)
+    curve_df = build_equity_curve_df(snap, settings)
     if not curve_df.empty:
         st.caption("Kurva Ekuitas Realized (BOT A vs BOT B)")
         st.line_chart(curve_df)
 
 
-def render_guardrails_panel(snap: dict, settings: ScanSettings, ai_enabled: bool):
+def render_guardrails_panel(snap: dict, settings: ScanSettings):
     if not settings.guardrails_enabled:
         return
     now_ms = int(time.time() * 1000)
@@ -346,7 +321,7 @@ def render_guardrails_panel(snap: dict, settings: ScanSettings, ai_enabled: bool
         rows = []
         for item in combined:
             rows.append({
-                "Bot": fmt_bot_badge(item["bot_id"], settings.adx_max_threshold, ai_enabled),
+                "Bot": fmt_bot_badge(item["bot_id"], settings.adx_max_threshold),
                 "Pair": item["symbol"],
                 "Tindakan Bot": item["label"],
                 "SL Beruntun": f"{item['consecutive_losses']}x",
@@ -359,27 +334,26 @@ def render_guardrails_panel(snap: dict, settings: ScanSettings, ai_enabled: bool
         st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
 
 
-def render_ai_panels_if_available(engine, snap: dict, settings: ScanSettings):
-    if not has_ai_support(engine):
-        return
+def render_ai_panels(engine, snap: dict, settings: ScanSettings):
     profs = snap.get("coin_profiles") or []
     decs = snap.get("ai_decisions") or []
     avail = engine.ai_gatekeeper.available_providers()
 
-    if getattr(settings, "ai_gatekeeper_enabled", True) and not any(avail.values()):
+    if settings.ai_gatekeeper_enabled and not any(avail.values()):
         st.warning(
             "⚠️ **AI Gatekeeper BOT B aktif, tetapi API Key AI belum terdeteksi.** "
-            "Tambahkan `OPENROUTER_API_KEY` (Gemini 2.5 Flash) atau `GROQ_API_KEY` (Llama 3.3 70B) di Streamlit Secrets."
+            "Tambahkan `GROQ_API_KEY` (Llama 3.3 70B) atau `OPENROUTER_API_KEY` di Streamlit Secrets."
         )
 
     with st.expander(f"🧠 Memori Sifat Koin ({len(profs)} pair dipelajari · 0 token saat belajar)", expanded=len(profs) > 0):
         c_btn, c_info = st.columns([1.2, 2.8])
         if c_btn.button("🔍 Analisis Sifat Koin (AI)", use_container_width=True, key="ai_audit_coins_btn", disabled=len(profs) == 0):
             with st.spinner("Meminta AI merangkum karakter seluruh koin di database…"):
-                audit = engine.ai_gatekeeper.audit_coin_profiles(profs, preferred_provider=getattr(settings, "ai_provider", "AUTO"))
+                audit = engine.ai_gatekeeper.audit_coin_profiles(profs, preferred_provider=settings.ai_provider)
             st.session_state["last_ai_coin_audit"] = audit
         c_info.caption(
-            "Bot otomatis merekam rasio ekor (*wick*), volatilitas M15, *Quick-SL* (≤30m), & win rate tiap pair."
+            "Bot otomatis merekam rasio ekor (*wick*), volatilitas M15, *Quick-SL* (≤30m), & win rate tiap pair "
+            "untuk membantu AI Gatekeeper menolak koin bertipe `WICK_HUNTER` / `CHOPPY_LOSER`."
         )
         last_audit = st.session_state.get("last_ai_coin_audit")
         if last_audit:
@@ -389,9 +363,17 @@ def render_ai_panels_if_available(engine, snap: dict, settings: ScanSettings):
                 st.warning(last_audit.get("report", ""))
 
         if profs:
+            tag_icons = {
+                "STABLE_TRENDER": "🟢 STABLE_TRENDER",
+                "WICK_HUNTER": "🟠 WICK_HUNTER",
+                "CHOPPY_LOSER": "🔴 CHOPPY_LOSER",
+                "VOLATILE_WILD": "🟣 VOLATILE_WILD",
+                "NEUTRAL_OBSERVED": "⚪ NEUTRAL",
+                "NEW_UNRATED": "🆕 NEW_UNRATED",
+            }
             df_prof = pd.DataFrame([{
                 "Pair": p["symbol"],
-                "Sifat Koin": p["behavior_tag"],
+                "Sifat Koin": tag_icons.get(p["behavior_tag"], p["behavior_tag"]),
                 "Trade": int(p["total_trades"]),
                 "Win Rate": f"{float(p['win_rate']):.1f}%",
                 "Avg PnL": round(float(p["avg_pnl_usdt"]), 2),
@@ -402,6 +384,8 @@ def render_ai_panels_if_available(engine, snap: dict, settings: ScanSettings):
                 "Update (WIB)": fmt_time(p.get("updated_ms")),
             } for p in profs])
             st.dataframe(df_prof, use_container_width=True, hide_index=True)
+        else:
+            st.caption("Profil sifat koin akan otomatis terisi begitu ada sinyal kandidat atau trade tertutup.")
 
     with st.expander(f"🤖 Log Keputusan AI Gatekeeper ({len(decs)} evaluasi terakhir)", expanded=len(decs) > 0):
         if decs:
@@ -415,10 +399,12 @@ def render_ai_panels_if_available(engine, snap: dict, settings: ScanSettings):
                 "SL (%)": round(float(d.get("sl_pct") or 0), 2),
                 "ADX M15": round(float(d.get("adx_m15") or 0), 1),
                 "BTC": d.get("btc_regime") or "—",
-                "Provider": d.get("provider") or "—",
+                "Provider": f"{d.get('provider', '')}",
                 "Alasan AI": d.get("reason") or "—",
             } for d in decs])
             st.dataframe(df_dec, use_container_width=True, hide_index=True)
+        else:
+            st.caption("Belum ada sinyal kandidat yang dievaluasi AI Gatekeeper.")
 
 
 def render_ban_30d_panel(engine, snap: dict, settings: ScanSettings):
@@ -465,7 +451,7 @@ def render_ban_30d_panel(engine, snap: dict, settings: ScanSettings):
             )
 
 
-def render_telegram_analysis_table(all_passed: list[dict], adx_thr: float, ai_enabled: bool):
+def render_telegram_analysis_table(all_passed: list[dict], adx_thr: float):
     st.subheader("Tabel Hasil Analisis — Lolos Alert Telegram")
 
     sent_only_list = [s for s in all_passed if s["telegram_sent"]]
@@ -475,8 +461,8 @@ def render_telegram_analysis_table(all_passed: list[dict], adx_thr: float, ai_en
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Total Sinyal Lolos", len(all_passed))
     m2.metric("Terkirim ke Telegram", len(sent_only_list))
-    m3.metric("Sinyal BOT A", cnt_a)
-    m4.metric("Sinyal BOT B", cnt_b)
+    m3.metric(f"Sinyal BOT A (ADX<{int(round(adx_thr))})", cnt_a)
+    m4.metric("Sinyal BOT B (AI+Memori)", cnt_b)
 
     f1, f2, f3, f4 = st.columns([1.2, 1.2, 0.9, 1.1])
     bot_filter = f1.selectbox("Filter Bot", ["Semua Bot", BOT_SHORT_LABELS[BOT_A_ID], BOT_SHORT_LABELS[BOT_B_ID]], index=0)
@@ -509,10 +495,10 @@ def render_telegram_analysis_table(all_passed: list[dict], adx_thr: float, ai_en
         bid = s.get("bot_id", BOT_A_ID)
         rows.append({
             "Waktu Alert (WIB)": fmt_time(s["created_ms"]),
-            "Bot": fmt_bot_badge(bid, adx_thr, ai_enabled),
+            "Bot": fmt_bot_badge(bid, adx_thr),
             "Pair": s["symbol"],
             "Arah": "🟢 BUY / LONG" if s["direction"] == "LONG" else "🔴 SELL / SHORT",
-            "Setup M15": f"Touch {s['touch_band']}",
+            "Setup BB M15": f"Touch {s['touch_band']}",
             "RSI(14) M15": f"{s['rsi_previous']:.2f} → {s['rsi_current']:.2f}",
             "Delta RSI": f"{s['delta_rsi']:+.2f}",
             "Entry": fmt_price(s["entry"]),
@@ -539,12 +525,8 @@ def render_telegram_analysis_table(all_passed: list[dict], adx_thr: float, ai_en
 
 
 def render_dashboard(engine, settings: ScanSettings, auto_scan: bool):
-    ai_enabled = has_ai_support(engine) and bool(getattr(settings, "ai_gatekeeper_enabled", True))
-    _, _, mode_badge = describe_duel_bots(settings, ai_enabled)
-    if not settings.dual_bot_enabled:
-        mode_badge = "Mode Tunggal BOT A"
-
-    st.title("CoinAgentX · Dual-Bot Arena")
+    adx_int = int(round(settings.adx_max_threshold))
+    st.title("CoinAgentX · Dual-Bot AI Arena")
     trail_badge = "Step R-Multiple Trailing ON" if settings.trailing_stop_enabled else "Fixed SL"
     tp_badge = f"TP {settings.tp_multiple:g}R" if settings.tp_multiple > 0 else "TP Open (Trailing)"
     if settings.sizing_mode == SIZING_MARGIN_USD:
@@ -553,6 +535,8 @@ def render_dashboard(engine, settings: ScanSettings, auto_scan: bool):
         size_badge = f"Margin {settings.margin_pct:g}% Modal × {settings.leverage}x"
     else:
         size_badge = f"Risk {settings.risk_pct:g}% (Max {settings.leverage}x)"
+    _, _, duel_short = describe_duel_bots(settings)
+    mode_badge = duel_short if settings.dual_bot_enabled else "Mode Tunggal BOT A"
     sl_badge = f"SL {settings.min_sl_pct:g}%–{settings.max_sl_pct:g}%" if settings.sl_filter_enabled else "SL Bebas"
     lev_badge = f"Auto-Lev ≤{int(settings.max_sl_roe_pct)}% ROE" if settings.auto_leverage_enabled else "Lev Tetap"
     st.caption(f"Versi {APP_VERSION} · {mode_badge} · {size_badge} · {sl_badge} · {lev_badge} · {trail_badge} · {tp_badge}")
@@ -572,7 +556,7 @@ def render_dashboard(engine, settings: ScanSettings, auto_scan: bool):
     due = auto_scan and (last_tick == 0.0 or (time.monotonic() - last_tick >= settings.interval_seconds - 1))
 
     if manual_scan or due:
-        with st.spinner(f"Memindai market Futures ({mode_badge})…"):
+        with st.spinner(f"Memindai market Futures ({duel_short}) + AI Gatekeeper…"):
             report = engine.scan(settings, force=manual_scan)
         st.session_state["simple_last_scan_monotonic"] = time.monotonic()
         st.session_state["simple_last_report"] = report
@@ -627,13 +611,13 @@ def render_dashboard(engine, settings: ScanSettings, auto_scan: bool):
         else:
             st.info(f"🧭 Filter Tren BTC: **{btc_t['summary']}**")
 
-    render_arena_scoreboard(snap, settings, ai_enabled)
-    render_guardrails_panel(snap, settings, ai_enabled)
-    render_ai_panels_if_available(engine, snap, settings)
+    render_arena_scoreboard(snap, settings)
+    render_guardrails_panel(snap, settings)
+    render_ai_panels(engine, snap, settings)
     render_ban_30d_panel(engine, snap, settings)
 
     st.divider()
-    render_telegram_analysis_table(snap["telegram_signals"], settings.adx_max_threshold, ai_enabled)
+    render_telegram_analysis_table(snap["telegram_signals"], settings.adx_max_threshold)
 
     st.divider()
     st.subheader("Paper trading aktif (Perpetual · Step R-Multiple Trailing Stop)")
@@ -656,7 +640,7 @@ def render_dashboard(engine, settings: ScanSettings, auto_scan: bool):
             tstate = describe_trailing_state(t)
             fin = trade_financials(t)
             active_rows.append({
-                "Bot": fmt_bot_badge(t.get("bot_id", BOT_A_ID), settings.adx_max_threshold, ai_enabled),
+                "Bot": fmt_bot_badge(t.get("bot_id", BOT_A_ID), settings.adx_max_threshold),
                 "Pair": t["symbol"],
                 "Arah": "🟢 LONG" if t["direction"] == "LONG" else "🔴 SHORT",
                 "Entry": fmt_price(t["entry"]),
@@ -695,7 +679,7 @@ def render_dashboard(engine, settings: ScanSettings, auto_scan: bool):
             for t in closed_filtered:
                 fin = trade_financials(t)
                 hist_rows.append({
-                    "Bot": fmt_bot_badge(t.get("bot_id", BOT_A_ID), settings.adx_max_threshold, ai_enabled),
+                    "Bot": fmt_bot_badge(t.get("bot_id", BOT_A_ID), settings.adx_max_threshold),
                     "Pair": t["symbol"],
                     "Arah": t["direction"],
                     "Entry": fmt_price(t["entry"]),
@@ -774,6 +758,17 @@ def render_dashboard(engine, settings: ScanSettings, auto_scan: bool):
             for error in report["errors"][:8]:
                 st.caption(error)
 
+    with st.expander("Logika strategi Duel BOT A vs BOT B, Perpetual Sizing & Memori SL"):
+        st.markdown(
+            f"**🤖 BOT A — Tren BTC + H1 + M15 Pullback + ADX(14) < {adx_int} (Kontrol Teknikal):**\n"
+            "- Mengikuti arah tren BTC (H1+M15) dan struktur H1 pair (`EMA 50`), masuk saat pullback M15 menyentuh BB/EMA20 dan terkonfirmasi candle M15 berikutnya dengan `ADX(14) < 30`.\n\n"
+            "**🧠 BOT B — Tren BTC + H1 + M15 Pullback + AI Gatekeeper & Memori Sifat Koin:**\n"
+            "- Menggantikan ADX(14) dengan evaluasi **AI Gatekeeper (Groq Llama 3.3 70B)** yang membaca 10 candle M15 terakhir, rasio ekor (*wick*), jarak ke *support/resistance* H1, dan profil sifat historis koin.\n\n"
+            "**🛡️ Step R-Multiple Trailing Stop + Auto-Leverage Anti-Likuidasi:**\n"
+            "- Profit ≥ **+1.2R** → SL ke **Break-Even (+0.10R)**; ≥ **+1.8R** → kunci **+0.70R**; ≥ **+2.5R** → kunci **+1.50R**.\n"
+            "- Leverage otomatis diturunkan saat SL lebar agar kerugian SL maksimal **-10% ROE margin**."
+        )
+
 
 def main():
     st.set_page_config(page_title="CoinAgentX Dual-Bot Arena", page_icon="⚔️", layout="wide")
@@ -789,85 +784,67 @@ def main():
     db_sig = sha256(db_sig_src.encode("utf-8")).hexdigest()[:12]
     engine = get_engine(f"{UI_ENGINE_KEY}:{db_sig}")
 
-    # Load previously saved sidebar settings from Supabase/SQLite so page refresh NEVER resets them!
+    # Load saved sidebar state from Supabase/SQLite so F5 refresh never resets any control
     saved_ui = load_persisted_ui_settings(engine.store)
-    ai_supported = has_ai_support(engine)
 
     st.sidebar.title("Pengaturan Arena")
     dual_bot_enabled = st.sidebar.toggle("Aktifkan Duel BOT A vs BOT B", value=bool(saved_ui.get("dual_bot_enabled", True)))
-
-    duel_mode = DUEL_ADX_VS_AI
-    if ai_supported:
-        duel_mode_options = [DUEL_ADX_VS_AI, DUEL_BOTH_ADX, DUEL_NO_ADX]
-        duel_mode_names = {
-            DUEL_ADX_VS_AI: "Mode 2 · ADX<30 vs AI (ADX diganti AI)",
-            DUEL_BOTH_ADX: "Mode 1 · ADX<30 vs ADX<30 + AI",
-            DUEL_NO_ADX: "Mode 3 · M15 Murni vs M15 + AI",
-        }
-        duel_mode = st.sidebar.selectbox(
-            "Mode Duel Arena",
-            duel_mode_options,
-            index=_safe_index(duel_mode_options, saved_ui.get("duel_mode", DUEL_ADX_VS_AI), 0),
-            format_func=lambda x: duel_mode_names[x],
-            disabled=not dual_bot_enabled,
-        )
-
+    duel_mode_labels = {
+        "Mode 2 · ADX<30 vs AI (ADX diganti AI)": DUEL_ADX_VS_AI,
+    }
+    duel_keys = list(duel_mode_labels.keys())
+    duel_choice = st.sidebar.selectbox(
+        "Mode Duel Arena",
+        duel_keys,
+        index=0,
+        disabled=not dual_bot_enabled,
+    )
+    duel_mode = duel_mode_labels[duel_choice]
     btc_trend_filter_enabled = st.sidebar.toggle("🧭 Ikut Tren BTC (H1+M15)", value=bool(saved_ui.get("btc_trend_filter_enabled", True)))
     pair_h1_trend_enabled = st.sidebar.toggle("📈 Struktur H1 Pair (EMA 50)", value=bool(saved_ui.get("pair_h1_trend_enabled", True)))
-
-    adx_options = [25.0, 30.0, 35.0]
+    adx_opts = [25.0, 30.0, 35.0]
     adx_max_threshold = st.sidebar.selectbox(
-        "Batas ADX(14) M15",
-        adx_options,
-        index=_safe_index(adx_options, saved_ui.get("adx_max_threshold", 30.0), 1),
+        "Batas ADX(14) M15 (BOT A)",
+        adx_opts,
+        index=_safe_index(adx_opts, saved_ui.get("adx_max_threshold", 30.0), 1),
         format_func=lambda x: f"ADX < {int(x)} ({'Ketat' if x <= 25 else ('Seimbang' if x <= 30 else 'Longgar')})",
-        disabled=(not dual_bot_enabled) or (ai_supported and duel_mode == DUEL_NO_ADX),
+        disabled=(duel_mode == DUEL_NO_ADX),
     )
 
-    ai_gatekeeper_enabled = True
-    ai_provider = "AUTO"
-    ai_min_confidence = 70
-    ai_fail_mode = "SKIP"
-    if ai_supported:
-        st.sidebar.divider()
-        st.sidebar.markdown("**🧠 AI Signal Gatekeeper (BOT B)**")
-        ai_avail = engine.ai_gatekeeper.available_providers()
-        ai_status_txt = ", ".join(k for k, v in ai_avail.items() if v) or "Belum ada API Key"
-        st.sidebar.caption(f"API terdeteksi: **{ai_status_txt}**")
-        ai_gatekeeper_enabled = st.sidebar.toggle(
-            "Aktifkan AI Gatekeeper + Memori Koin",
-            value=bool(saved_ui.get("ai_gatekeeper_enabled", True)),
-            disabled=not dual_bot_enabled,
-        )
-        ai_prov_opts = ["AUTO", "OPENROUTER", "GROQ"]
-        ai_provider = st.sidebar.selectbox(
-            "Provider AI",
-            ai_prov_opts,
-            index=_safe_index(ai_prov_opts, saved_ui.get("ai_provider", "AUTO"), 0),
-            format_func=lambda x: {
-                "AUTO": "Auto (OpenRouter → Groq)",
-                "OPENROUTER": "OpenRouter (Gemini 2.5 Flash)",
-                "GROQ": "Groq (Llama 3.3 70B)",
-            }[x],
-            disabled=not (dual_bot_enabled and ai_gatekeeper_enabled),
-        )
-        ai_min_confidence = st.sidebar.slider(
-            "Skor Minimum AI (APPROVE)",
-            min_value=50,
-            max_value=95,
-            value=int(saved_ui.get("ai_min_confidence", 70)),
-            step=5,
-            disabled=not (dual_bot_enabled and ai_gatekeeper_enabled),
-        )
-        ai_fail_opts = ["SKIP", "FALLBACK_TECH"]
-        ai_fail_mode = st.sidebar.selectbox(
-            "Jika API AI Error/Timeout",
-            ai_fail_opts,
-            index=_safe_index(ai_fail_opts, saved_ui.get("ai_fail_mode", "SKIP"), 0),
-            format_func=lambda x: "Skip Entry (Aman)" if x == "SKIP" else "Lanjut Teknikal Murni",
-            disabled=not (dual_bot_enabled and ai_gatekeeper_enabled),
-        )
-
+    st.sidebar.divider()
+    st.sidebar.markdown("**🧠 AI Signal Gatekeeper (BOT B)**")
+    ai_avail = engine.ai_gatekeeper.available_providers()
+    ai_status_txt = ", ".join(k for k, v in ai_avail.items() if v) or "Belum ada API Key"
+    st.sidebar.caption(f"API terdeteksi: **{ai_status_txt}**")
+    ai_gatekeeper_enabled = st.sidebar.toggle(
+        "Aktifkan AI Gatekeeper + Memori Koin",
+        value=bool(saved_ui.get("ai_gatekeeper_enabled", True)),
+        disabled=not dual_bot_enabled,
+    )
+    ai_prov_opts = ["GROQ"]
+    ai_provider = st.sidebar.selectbox(
+        "Provider AI",
+        ai_prov_opts,
+        index=0,
+        format_func=lambda x: {"GROQ": "Groq (Llama 3.3 70B)"}[x],
+        disabled=not (dual_bot_enabled and ai_gatekeeper_enabled),
+    )
+    ai_min_confidence = st.sidebar.slider(
+        "Skor Minimum AI (APPROVE)",
+        min_value=50,
+        max_value=95,
+        value=int(saved_ui.get("ai_min_confidence", 70)),
+        step=5,
+        disabled=not (dual_bot_enabled and ai_gatekeeper_enabled),
+    )
+    ai_fail_opts = ["SKIP", "FALLBACK_TECH"]
+    ai_fail_mode = st.sidebar.selectbox(
+        "Jika API AI Error/Timeout",
+        ai_fail_opts,
+        index=_safe_index(ai_fail_opts, saved_ui.get("ai_fail_mode", "SKIP"), 0),
+        format_func=lambda x: "Skip Entry (Aman)" if x == "SKIP" else "Lanjut Teknikal Murni",
+        disabled=not (dual_bot_enabled and ai_gatekeeper_enabled),
+    )
     auto_scan = st.sidebar.toggle("Auto scan", value=bool(saved_ui.get("auto_scan", True)))
     interval_opts = [60, 120, 300]
     scan_interval = st.sidebar.selectbox(
@@ -876,11 +853,7 @@ def main():
         index=_safe_index(interval_opts, saved_ui.get("scan_interval", 60), 0),
         format_func=lambda x: f"{x // 60} menit" if x >= 60 else f"{x} detik",
     )
-    pair_opts = [10, 20, 30, 50, 75, 100]
-    saved_pairs = int(saved_ui.get("symbols", 50))
-    if saved_pairs not in pair_opts:
-        saved_pairs = 50
-    symbols = st.sidebar.select_slider("Jumlah pair", options=pair_opts, value=saved_pairs)
+    symbols = st.sidebar.selectbox("Jumlah pair", [100], index=0)
 
     saved_equity = st.session_state.get("cached_saved_equity_a")
     if saved_equity is None:
@@ -900,45 +873,32 @@ def main():
 
     st.sidebar.divider()
     st.sidebar.markdown("**Ukuran Entry & Leverage (Perpetual)**")
-    sizing_codes = [SIZING_MARGIN_PCT, SIZING_MARGIN_USD, SIZING_RISK_PCT]
-    sizing_names = {
-        SIZING_MARGIN_PCT: "% dari Modal (Margin × Leverage)",
-        SIZING_MARGIN_USD: "Nominal USD (Margin × Leverage)",
-        SIZING_RISK_PCT: "Risiko Tetap (% Risk ke SL)",
+    sizing_labels = {
+        "% dari Modal (Margin × Leverage)": SIZING_MARGIN_PCT,
     }
-    sizing_mode = st.sidebar.selectbox(
-        "Mode Ukuran Posisi",
-        sizing_codes,
-        index=_safe_index(sizing_codes, saved_ui.get("sizing_mode", SIZING_MARGIN_PCT), 0),
-        format_func=lambda x: sizing_names[x],
+    sizing_choice = st.sidebar.selectbox("Mode Ukuran Posisi", list(sizing_labels.keys()), index=0)
+    sizing_mode = sizing_labels[sizing_choice]
+
+    margin_pct = st.sidebar.slider(
+        "Margin per Entry (% dari modal)",
+        min_value=1.0,
+        max_value=50.0,
+        value=float(saved_ui.get("margin_pct", 5.0)),
+        step=0.5,
     )
+    margin_usd = 50.0
+    risk_pct = 0.5
 
-    margin_pct = float(saved_ui.get("margin_pct", 5.0))
-    margin_usd = float(saved_ui.get("margin_usd", 50.0))
-    risk_pct = float(saved_ui.get("risk_pct", 0.5))
-    if sizing_mode == SIZING_MARGIN_PCT:
-        margin_pct = st.sidebar.slider("Margin per Entry (% dari modal)", min_value=1.0, max_value=50.0, value=margin_pct, step=0.5)
-    elif sizing_mode == SIZING_MARGIN_USD:
-        margin_usd = st.sidebar.number_input("Margin per Entry (USDT)", min_value=5.0, max_value=100_000.0, value=margin_usd, step=5.0)
-    else:
-        risk_pct = st.sidebar.slider("Risiko ke SL (% modal)", min_value=0.1, max_value=5.0, value=risk_pct, step=0.1)
-
-    lev_opts = [1, 2, 3, 5, 10, 15, 20, 25, 50]
+    lev_opts = [10, 20]
     leverage = st.sidebar.selectbox(
         "Leverage Perpetual",
         lev_opts,
-        index=_safe_index(lev_opts, saved_ui.get("leverage", 10), 4),
+        index=_safe_index(lev_opts, saved_ui.get("leverage", 20), 1),
     )
 
     ref_eq = float(saved_equity or initial_equity)
-    if sizing_mode == SIZING_MARGIN_PCT:
-        est_margin = ref_eq * margin_pct / 100.0
-        st.sidebar.caption(f"Estimasi entry: Margin **{est_margin:,.2f} USDT** × **{leverage}x** = **{est_margin * leverage:,.2f} USDT** posisi")
-    elif sizing_mode == SIZING_MARGIN_USD:
-        est_margin = min(margin_usd, ref_eq)
-        st.sidebar.caption(f"Estimasi entry: Margin **{est_margin:,.2f} USDT** × **{leverage}x** = **{est_margin * leverage:,.2f} USDT** posisi")
-    else:
-        st.sidebar.caption(f"Mode Risiko Tetap: loss saat kena SL dijaga ~**{ref_eq * risk_pct / 100.0:,.2f} USDT**.")
+    est_margin = ref_eq * margin_pct / 100.0
+    st.sidebar.caption(f"Estimasi entry: Margin **{est_margin:,.2f} USDT** × **{leverage}x** = **{est_margin * leverage:,.2f} USDT** posisi")
 
     st.sidebar.divider()
     st.sidebar.markdown("**🛡️ Filter SL% & Auto-Leverage Anti-Liq**")
@@ -950,11 +910,11 @@ def main():
         st.sidebar.warning("Max SL% harus lebih besar dari Min SL%; otomatis disesuaikan.")
         max_sl_pct = round(min_sl_pct + 0.5, 2)
     auto_leverage_enabled = st.sidebar.toggle("Turunkan Leverage Otomatis saat SL Lebar", value=bool(saved_ui.get("auto_leverage_enabled", True)))
-    roe_opts = [20.0, 25.0, 30.0, 40.0, 50.0]
+    roe_opts = [10.0]
     max_sl_roe_pct = st.sidebar.selectbox(
         "Batas Maks Loss SL (% dari Margin)",
         roe_opts,
-        index=_safe_index(roe_opts, saved_ui.get("max_sl_roe_pct", 30.0), 2),
+        index=0,
         format_func=lambda x: f"Maks -{int(x)}% ROE margin",
         disabled=not auto_leverage_enabled,
     )
@@ -1039,8 +999,8 @@ def main():
     scope_codes = ["BOTH", BOT_A_ID, BOT_B_ID]
     scope_names = {
         "BOTH": "Kedua Bot (A & B)",
-        BOT_A_ID: "Hanya BOT A",
-        BOT_B_ID: "Hanya BOT B",
+        BOT_A_ID: f"Hanya BOT A (ADX<{int(adx_max_threshold)})",
+        BOT_B_ID: "Hanya BOT B (AI Gatekeeper)",
     }
     telegram_bot_scope = st.sidebar.selectbox(
         "Cakupan Alert Telegram",
@@ -1050,31 +1010,24 @@ def main():
         disabled=not send_telegram,
     )
 
-    # Persist current sidebar choices automatically so page refresh / reboot keeps them!
-    current_ui_payload = {
+    # Auto-save any sidebar adjustments to Supabase/SQLite so F5 refresh preserves them
+    save_persisted_ui_settings(engine.store, {
         "dual_bot_enabled": bool(dual_bot_enabled),
-        "duel_mode": duel_mode,
         "btc_trend_filter_enabled": bool(btc_trend_filter_enabled),
         "pair_h1_trend_enabled": bool(pair_h1_trend_enabled),
         "adx_max_threshold": float(adx_max_threshold),
         "ai_gatekeeper_enabled": bool(ai_gatekeeper_enabled),
-        "ai_provider": ai_provider,
         "ai_min_confidence": int(ai_min_confidence),
         "ai_fail_mode": ai_fail_mode,
         "auto_scan": bool(auto_scan),
         "scan_interval": int(scan_interval),
-        "symbols": int(symbols),
         "initial_equity": float(initial_equity),
-        "sizing_mode": sizing_mode,
         "margin_pct": float(margin_pct),
-        "margin_usd": float(margin_usd),
-        "risk_pct": float(risk_pct),
         "leverage": int(leverage),
         "sl_filter_enabled": bool(sl_filter_enabled),
         "min_sl_pct": float(min_sl_pct),
         "max_sl_pct": float(max_sl_pct),
         "auto_leverage_enabled": bool(auto_leverage_enabled),
-        "max_sl_roe_pct": float(max_sl_roe_pct),
         "trailing_enabled": bool(trailing_enabled),
         "tp_multiple": float(tp_multiple),
         "guardrails_enabled": bool(guardrails_enabled),
@@ -1088,15 +1041,14 @@ def main():
         "ban_days": int(ban_days),
         "send_telegram": bool(send_telegram),
         "telegram_bot_scope": telegram_bot_scope,
-    }
-    save_persisted_ui_settings(engine.store, current_ui_payload)
+    })
 
-    st.sidebar.caption("💾 Semua settingan di atas otomatis tersimpan di Supabase (aman saat refresh halaman).")
-    if st.sidebar.button("↺ Reset Settingan ke Default", use_container_width=True):
+    st.sidebar.caption("💾 Settingan terkunci & tersimpan otomatis di Supabase (aman saat F5).")
+    if st.sidebar.button("↺ Reset Settingan ke Default Terkunci", use_container_width=True):
         reset_persisted_ui_settings(engine.store)
         st.rerun()
 
-    settings_kwargs = dict(
+    settings = ScanSettings(
         symbols=int(symbols),
         interval_seconds=int(scan_interval),
         initial_equity=float(initial_equity),
@@ -1127,16 +1079,12 @@ def main():
         ban_days=int(ban_days),
         btc_trend_filter_enabled=bool(btc_trend_filter_enabled),
         pair_h1_trend_enabled=bool(pair_h1_trend_enabled),
+        duel_mode=duel_mode,
+        ai_gatekeeper_enabled=bool(ai_gatekeeper_enabled),
+        ai_provider=ai_provider,
+        ai_min_confidence=int(ai_min_confidence),
+        ai_fail_mode=ai_fail_mode,
     )
-    if ai_supported:
-        settings_kwargs.update(
-            duel_mode=duel_mode,
-            ai_gatekeeper_enabled=bool(ai_gatekeeper_enabled),
-            ai_provider=ai_provider,
-            ai_min_confidence=int(ai_min_confidence),
-            ai_fail_mode=ai_fail_mode,
-        )
-    settings = ScanSettings(**settings_kwargs)
     fragment = st.fragment(run_every=f"{scan_interval}s" if auto_scan else None)
     fragment(render_dashboard)(engine, settings, auto_scan)
 
