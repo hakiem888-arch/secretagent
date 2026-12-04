@@ -105,10 +105,11 @@ class _PostgresConnectionAdapter:
     def __init__(self, raw_conn, driver_name="psycopg"):
         self._conn = raw_conn
         self.driver_name = driver_name
+        self._in_explicit_tx = False
 
     @staticmethod
     def _translate_sql(sql, namespace_prefix=""):
-        _ = namespace_prefix  # Kept for signature compatibility; simple_* tables are never rewritten.
+        _ = namespace_prefix
         s = sql.strip()
         upper = s.upper()
         if upper == "BEGIN IMMEDIATE":
@@ -116,19 +117,38 @@ class _PostgresConnectionAdapter:
         if upper.startswith("CREATE TABLE"):
             s = re.sub(r"\bINTEGER\b", "BIGINT", s, flags=re.I)
             s = re.sub(r"\bREAL\b", "DOUBLE PRECISION", s, flags=re.I)
+        if upper.startswith("ALTER TABLE"):
+            s = re.sub(r"\bINTEGER\b", "BIGINT", s, flags=re.I)
+            s = re.sub(r"\bREAL\b", "DOUBLE PRECISION", s, flags=re.I)
         return s.replace("?", "%s")
 
     def execute(self, sql, params=()):
         translated = self._translate_sql(sql)
+        upper = translated.strip().upper()
+        if upper in ("BEGIN", "BEGIN TRANSACTION"):
+            self._in_explicit_tx = True
+        elif upper in ("COMMIT", "END", "ROLLBACK"):
+            self._in_explicit_tx = False
+
         param_tuple = tuple(params) if params else ()
         cur = self._conn.cursor()
-        cur.execute(translated, param_tuple)
+        try:
+            cur.execute(translated, param_tuple)
+        except Exception:
+            if not self._in_explicit_tx:
+                try:
+                    self._conn.rollback()
+                except Exception:
+                    pass
+            raise
         return _PostgresCursorAdapter(cur)
 
     def commit(self):
+        self._in_explicit_tx = False
         self._conn.commit()
 
     def rollback(self):
+        self._in_explicit_tx = False
         self._conn.rollback()
 
     def close(self):
